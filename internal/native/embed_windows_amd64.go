@@ -2,7 +2,9 @@
 
 package native
 
-import "embed"
+import _ "embed"
+
+const libraryName = "acta_ffi.dll"
 
 //go:embed windows_amd64/acta_ffi.dll
-var embeddedNativeAssets embed.FS
+var library []byte

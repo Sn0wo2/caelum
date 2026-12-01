@@ -1,4 +1,4 @@
-const { appendFileSync, closeSync, cpSync, createReadStream, mkdirSync, mkdtempSync, openSync, rmSync, statSync, writeFileSync } = require("node:fs")
+const { appendFileSync, closeSync, cpSync, createReadStream, mkdirSync, mkdtempSync, openSync, rmSync, statSync } = require("node:fs")
 const { createHash } = require("node:crypto")
 const { join } = require("node:path")
 const { spawnSync } = require("node:child_process")
@@ -146,7 +146,6 @@ async function main() {
     const nativeDirectory = join(workspace, "internal", "native")
     mkdirSync(nativeDirectory, { recursive: true })
     cpSync(staged, nativeDirectory, { recursive: true })
-    writeFileSync(join(nativeDirectory, "version.go"), `package native\n\nconst EmbeddedActaVersion = ${JSON.stringify(version)}\n`)
   } finally {
     rmSync(temporary, { recursive: true, force: true })
   }

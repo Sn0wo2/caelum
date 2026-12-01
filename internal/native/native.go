@@ -2,11 +2,8 @@ package native
 
 import (
 	"fmt"
-	"runtime"
 	"sync"
-	"unsafe"
 
-	"github.com/Sn0wo2/caelum/internal/loader"
 	"github.com/ebitengine/purego"
 )
 
@@ -15,49 +12,32 @@ const ABIVersion = 2
 type API struct {
 	ActaVersion func() string
 	LastError   func() string
-	Create      func(unsafe.Pointer, uintptr, uintptr, unsafe.Pointer) int32
-	Log         func(uint64, uint32, unsafe.Pointer, uintptr) int32
-	Event       func(uint64, unsafe.Pointer, uintptr) int32
-	CreateSpan  func(uint64, unsafe.Pointer, uintptr, unsafe.Pointer) int32
-	RecordSpan  func(uint64, uint32, unsafe.Pointer, uintptr) int32
-	CloseSpan   func(uint64, uint32) int32
-	Drain       func(uint64, unsafe.Pointer, uintptr, unsafe.Pointer, unsafe.Pointer) int32
-	SetFilter   func(uint64, unsafe.Pointer, uintptr) int32
-	Destroy     func(uint64) int32
+	Create      func(config []byte, configLen, capacity uintptr, handle *uint64) int32
+	Log         func(handle uint64, level uint32, message *byte, messageLen uintptr) int32
+	Event       func(handle uint64, event []byte, eventLen uintptr) int32
+	CreateSpan  func(handle uint64, event []byte, eventLen uintptr, id *uint32) int32
+	RecordSpan  func(handle uint64, id uint32, fields []byte, fieldsLen uintptr) int32
+	CloseSpan   func(handle uint64, id uint32) int32
+	Drain       func(handle uint64, output []byte, capacity uintptr, written *uintptr, dropped *uint64) int32
+	SetFilter   func(handle uint64, filter *byte, filterLen uintptr) int32
+	Destroy     func(handle uint64) int32
 }
 
-var embeddedAPI = sync.OnceValues(func() (*API, error) {
-	filename := "libacta_ffi.so"
+type loader interface {
+	Lookup(name string) (uintptr, error)
+}
 
-	switch runtime.GOOS {
-	case "windows":
-		filename = "acta_ffi.dll"
-	case "darwin":
-		filename = "libacta_ffi.dylib"
-	}
+var embedded = sync.OnceValues(loadEmbedded)
 
-	path, err := loader.Extract(embeddedNativeAssets, runtime.GOOS+"_"+runtime.GOARCH+"/"+filename)
-	if err != nil {
-		return nil, fmt.Errorf("caelum: load embedded acta library: %w", err)
-	}
-
-	library, err := loader.Open(path)
-	if err != nil {
-		return nil, fmt.Errorf("caelum: open embedded acta library: %w", err)
-	}
-
-	return bind(library)
-})
-
-func Load(library loader.Loader) (*API, error) {
+func Load(library loader) (*API, error) {
 	if library == nil {
-		return embeddedAPI()
+		return embedded()
 	}
 
-	return bind(library)
+	return bind(library.Lookup)
 }
 
-func bind(library loader.Loader) (*API, error) {
+func bind(lookup func(name string) (uintptr, error)) (*API, error) {
 	api := &API{}
 
 	var abiVersion func() uint32
@@ -79,7 +59,7 @@ func bind(library loader.Loader) (*API, error) {
 		{"acta_logger_set_filter", &api.SetFilter},
 		{"acta_logger_destroy", &api.Destroy},
 	} {
-		address, err := library.Lookup(binding.name)
+		address, err := lookup(binding.name)
 		if err != nil {
 			return nil, fmt.Errorf("caelum: resolve %s: %w", binding.name, err)
 		}

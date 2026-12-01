@@ -73,7 +73,6 @@ jobs:
           body: |
             Refresh the embedded native assets from Acta release [${{ steps.fetch.outputs.tag }}](${{ steps.fetch.outputs.url }}).
           add-paths: |
-            internal/native/version.go
             internal/native/windows_amd64/acta_ffi.dll
             internal/native/windows_arm64/acta_ffi.dll
             internal/native/linux_amd64/libacta_ffi.so
