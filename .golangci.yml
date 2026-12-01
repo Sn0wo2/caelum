@@ -83,7 +83,7 @@ linters:
         - name: var-declaration
   exclusions:
     rules:
-      - path: ^internal/logger/(logger|log|span|output)\.go$
+      - path: ^log\.go$
         linters:
           - gosec
         text: "^G103:"
