@@ -1,3 +1,5 @@
+github.com/Sn0wo2/caelum-native v0.9.1 h1:V3ZX15zmdE91NMJ0YisCY0MLNx9A3Y6ZR59qVmSMUtY=
+github.com/Sn0wo2/caelum-native v0.9.1/go.mod h1:NQyfTfdvAqC4yvcT6Gtgnfo+Tx42dImbmpDNE/uBF7E=
 github.com/ebitengine/purego v0.11.3 h1:OB+JLpdm7ioymhyA+6s5kbb/uOuYycAgL8NNTFc5MLg=
 github.com/ebitengine/purego v0.11.3/go.mod h1:DCHPP08djqhNSoTfImcnHYQRZmd0qhakvrozqaEYhGQ=
 golang.org/x/sys v0.50.0 h1:dkKZEFTEKaLr1sjhs0WiKqoi8Jj5nHbS3Njmx1UoMJs=

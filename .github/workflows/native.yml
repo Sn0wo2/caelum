@@ -5,14 +5,6 @@ on:
     branches: [main, master]
   pull_request:
   workflow_dispatch:
-    inputs:
-      tag:
-        description: Acta release tag to fetch, or latest
-        default: latest
-        required: true
-        type: string
-  schedule:
-    - cron: "17 6 * * 1"
 
 permissions: {}
 
@@ -43,39 +35,3 @@ jobs:
 
       - run: go vet ./...
       - run: go run -mod=readonly ./cmd/demo
-
-  refresh:
-    name: Refresh embedded Acta artifacts
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      pull-requests: write
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ github.event.repository.default_branch }}
-          persist-credentials: false
-
-      - name: Fetch Acta release assets
-        id: fetch
-        env:
-          ACTA_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || 'latest' }}
-          GH_TOKEN: ${{ github.token }}
-        run: node scripts/fetch-native.js
-
-      - uses: peter-evans/create-pull-request@v8
-        with:
-          commit-message: "chore(native): refresh embedded Acta artifacts"
-          branch: automation/native-refresh
-          delete-branch: true
-          title: "chore(native): refresh embedded Acta artifacts"
-          body: |
-            Refresh the embedded native assets from Acta release [${{ steps.fetch.outputs.tag }}](${{ steps.fetch.outputs.url }}).
-          add-paths: |
-            internal/native/windows_amd64/acta_ffi.dll
-            internal/native/windows_arm64/acta_ffi.dll
-            internal/native/linux_amd64/libacta_ffi.so
-            internal/native/linux_arm64/libacta_ffi.so
-            internal/native/darwin_amd64/libacta_ffi.dylib
-            internal/native/darwin_arm64/libacta_ffi.dylib

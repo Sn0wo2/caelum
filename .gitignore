@@ -7,9 +7,6 @@
 *.dll
 *.so
 *.dylib
-!/internal/native/**/*.dll
-!/internal/native/**/*.so
-!/internal/native/**/*.dylib
 
 # Test binary, built with `go test -c`
 *.test
