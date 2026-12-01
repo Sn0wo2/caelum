@@ -1,15 +1,11 @@
-package logger
+package caelum
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"runtime"
 	"sync"
-	"unsafe"
-
-	"github.com/Sn0wo2/caelum/internal/config"
 )
 
 var (
@@ -37,35 +33,16 @@ func (l *Logger) CreateSpanContext(ctx context.Context, value Event) (*Span, err
 		return nil, err
 	}
 
-	value = captureEvent(value, l.disableCaller, l.callerSkip, []config.Level{})
-
-	encoded, err := marshalEvent(value)
+	encoded, err := marshalEvent(l.capture(value, []Level{}))
 	if err != nil {
 		return nil, fmt.Errorf("%w: encode span: %w", ErrInvalidArgument, err)
 	}
 
-	if err := value.Parent.lock(l); err != nil {
-		return nil, err
-	}
-
-	if err := l.begin(); err != nil {
-		value.Parent.unlock()
-
-		return nil, err
-	}
-
 	var id uint32
 
-	err = callNative(l.api, "create span", func() int32 {
-		return l.api.CreateSpan(l.handle, unsafe.Pointer(unsafe.SliceData(encoded)), uintptr(len(encoded)), unsafe.Pointer(&id))
-	})
-
-	runtime.KeepAlive(encoded)
-	runtime.KeepAlive(&id)
-	l.mu.Unlock()
-	value.Parent.unlock()
-
-	if err != nil {
+	if err := l.call(value.Parent, "create span", func() int32 {
+		return l.api.CreateSpan(l.handle, encoded, uintptr(len(encoded)), &id)
+	}); err != nil {
 		return nil, err
 	}
 
@@ -102,30 +79,9 @@ func (s *Span) Record(fields map[string]any) error {
 		return fmt.Errorf("%w: encode span fields: %w", ErrInvalidArgument, err)
 	}
 
-	if err := s.lock(nil); err != nil {
-		return err
-	}
-
-	l := s.logger
-	if err := l.begin(); err != nil {
-		s.unlock()
-
-		return err
-	}
-
-	err = callNative(l.api, "record span", func() int32 {
-		return l.api.RecordSpan(l.handle, uint32(s.id), unsafe.Pointer(unsafe.SliceData(encoded)), uintptr(len(encoded)))
+	_, err = s.logger.emit(s, "record span", func() int32 {
+		return s.logger.api.RecordSpan(s.logger.handle, uint32(s.id), encoded, uintptr(len(encoded)))
 	})
-
-	runtime.KeepAlive(encoded)
-	l.mu.Unlock()
-	s.unlock()
-
-	if err != nil {
-		return err
-	}
-
-	_, err = l.pump(false)
 
 	return err
 }
@@ -146,27 +102,15 @@ func (s *Span) Close() error {
 		return nil
 	}
 
-	l := s.logger
-	if err := l.begin(); err != nil {
-		if errors.Is(err, ErrClosed) {
-			s.closed = true
-
-			return nil
-		}
-
+	if err := s.logger.call(nil, "close span", func() int32 {
+		return s.logger.api.CloseSpan(s.logger.handle, uint32(s.id))
+	}); err != nil && !errors.Is(err, ErrClosed) {
 		return err
 	}
 
-	err := callNative(l.api, "close span", func() int32 {
-		return l.api.CloseSpan(l.handle, uint32(s.id))
-	})
-	l.mu.Unlock()
+	s.closed = true
 
-	if err == nil {
-		s.closed = true
-	}
-
-	return err
+	return nil
 }
 
 func (s *Span) check(owner *Logger) error {

@@ -1,18 +1,20 @@
-package logger
+package caelum
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"maps"
 	"math"
+	"net/url"
+	"runtime"
 	"slices"
-
-	"github.com/Sn0wo2/caelum/internal/config"
+	"strings"
 )
 
 type Event struct {
-	Level      config.Level   `json:"level,omitempty"`
+	Level      Level          `json:"level,omitempty"`
 	Message    string         `json:"message"`
 	Target     string         `json:"target,omitempty"`
 	Name       string         `json:"name,omitempty"`
@@ -64,51 +66,83 @@ func marshalEvent(value Event) ([]byte, error) {
 		return nil, fmt.Errorf("%w: event line must fit in uint32", ErrInvalidArgument)
 	}
 
-	var parent SpanID
-	if value.Parent != nil {
-		parent = value.Parent.id
-	}
-
 	value.Fields = normalizeFields(value.Fields)
 
 	return json.Marshal(struct {
 		eventJSON
 		Parent SpanID `json:"parent,omitempty"`
-	}{eventJSON: eventJSON(value), Parent: parent})
+	}{eventJSON: eventJSON(value), Parent: value.Parent.ID()})
 }
 
-func captureEvent(event Event, disableCaller bool, callerSkip int, levels []config.Level) Event {
-	if !disableCaller && (event.Target == "" || event.ModulePath == "" || event.File == "" || event.Line == 0) {
-		if caller, ok := callerInfo(callerSkip); ok {
-			if event.Target == "" {
-				event.Target = caller.ModulePath
-			}
+func (l *Logger) capture(event Event, stacktrace []Level) Event {
+	needCaller := !l.disableCaller && (event.Target == "" || event.ModulePath == "" || event.File == "" || event.Line == 0)
+	level := cmp.Or(event.Level, LevelInfo)
 
-			if event.ModulePath == "" {
-				event.ModulePath = caller.ModulePath
-			}
-
-			if event.File == "" {
-				event.File = caller.File
-			}
-
-			if event.Line == 0 {
-				event.Line = caller.Line
-			}
-		}
-	}
-
-	level := event.Level
-	if level == "" {
-		level = config.LevelInfo
-	}
-
-	if (levels != nil || level != config.LevelError) && !slices.Contains(levels, level) {
+	needStack := stacktrace == nil && level == LevelError || slices.Contains(stacktrace, level)
+	if !needCaller && !needStack {
 		return event
 	}
 
-	frames := stacktrace(callerSkip)
-	if len(frames) == 0 {
+	var (
+		pcs   [128]uintptr
+		stack []string
+	)
+
+	depth := 64
+	if needStack {
+		depth = len(pcs)
+	}
+
+	n := runtime.Callers(2, pcs[:depth])
+	if needStack {
+		stack = make([]string, 0, n)
+	}
+
+	skip := l.callerSkip
+	frames := runtime.CallersFrames(pcs[:n])
+
+	for more := true; more; {
+		var frame runtime.Frame
+
+		frame, more = frames.Next()
+		if strings.HasPrefix(frame.Function, "runtime.") || strings.HasPrefix(frame.Function, modulePath+".") {
+			continue
+		}
+
+		if skip > 0 {
+			skip--
+
+			continue
+		}
+
+		if needCaller {
+			needCaller = false
+
+			pkg := frame.Function
+			start := strings.LastIndexByte(pkg, '/') + 1
+
+			if dot := strings.IndexByte(pkg[start:], '.'); dot >= 0 {
+				pkg = pkg[:start+dot]
+			}
+
+			if unescaped, err := url.PathUnescape(pkg); err == nil {
+				pkg = unescaped
+			}
+
+			event.Target = cmp.Or(event.Target, pkg)
+			event.ModulePath = cmp.Or(event.ModulePath, pkg)
+			event.File = cmp.Or(event.File, frame.File)
+			event.Line = cmp.Or(event.Line, frame.Line)
+		}
+
+		if !needStack {
+			break
+		}
+
+		stack = append(stack, fmt.Sprintf("%s (%s:%d)", frame.Function, frame.File, frame.Line))
+	}
+
+	if len(stack) == 0 {
 		return event
 	}
 
@@ -124,7 +158,7 @@ func captureEvent(event Event, disableCaller bool, callerSkip int, levels []conf
 	fields := make(map[string]any, len(event.Fields)+1)
 	maps.Copy(fields, event.Fields)
 
-	fields[name] = frames
+	fields[name] = stack
 	event.Fields = fields
 
 	return event

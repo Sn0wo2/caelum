@@ -1,41 +1,37 @@
-package logger
+package caelum
 
 import (
+	"cmp"
 	"runtime/debug"
 	"strings"
-
-	"github.com/Sn0wo2/caelum/internal/native"
 )
 
 const modulePath = "github.com/Sn0wo2/caelum"
 
 func (l *Logger) CaelumVersion() string {
-	info, ok := debug.ReadBuildInfo()
-	if !ok {
-		return "devel"
-	}
+	var version string
 
-	for _, dependency := range info.Deps {
-		if dependency.Path == modulePath {
-			return strings.TrimPrefix(dependency.Version, "v")
+	if info, ok := debug.ReadBuildInfo(); ok {
+		if info.Main.Path == modulePath {
+			version = info.Main.Version
+		}
+
+		for _, dependency := range info.Deps {
+			if dependency.Path == modulePath {
+				version = cmp.Or(dependency.Replace, dependency).Version
+
+				break
+			}
 		}
 	}
 
-	if info.Main.Path == modulePath {
-		return strings.TrimPrefix(info.Main.Version, "v")
+	if version == "" || version == "(devel)" {
+		return "devel"
 	}
 
-	return "devel"
+	return strings.TrimPrefix(version, "v")
 }
 
 func (l *Logger) ActaVersion() string {
-	if version := l.api.ActaVersion(); version != "" {
-		return version
-	}
-
-	if l.embedded {
-		return native.EmbeddedActaVersion
-	}
-
-	return ""
+	return l.api.ActaVersion()
 }

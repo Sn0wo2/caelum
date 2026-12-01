@@ -1,36 +1,23 @@
-package logger
+package caelum
 
 import (
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"runtime"
-	"unsafe"
 
-	"github.com/Sn0wo2/caelum/internal/config"
 	"github.com/Sn0wo2/caelum/internal/native"
 )
 
 func (l *Logger) Dropped() (uint64, error) {
-	if err := l.begin(); err != nil {
-		return 0, err
-	}
-	defer l.mu.Unlock()
-
 	var (
 		written uintptr
 		dropped uint64
 	)
 
-	err := callNative(l.api, "dropped", func() int32 {
-		return l.api.Drain(l.handle, nil, 0, unsafe.Pointer(&written), unsafe.Pointer(&dropped))
-	})
-
-	runtime.KeepAlive(&written)
-	runtime.KeepAlive(&dropped)
-
-	if err != nil {
+	if err := l.call(nil, "dropped", func() int32 {
+		return l.api.Drain(l.handle, nil, 0, &written, &dropped)
+	}); err != nil {
 		return 0, err
 	}
 
@@ -65,50 +52,36 @@ func inspectOutputs(data []byte) (buffered, async bool) {
 			Target any `json:"target"`
 		} `json:"writers"`
 	}
-	if err := json.Unmarshal(data, &cfg); err != nil {
-		return true, false
-	}
-
-	if cfg.Writers == nil {
+	if err := json.Unmarshal(data, &cfg); err != nil || cfg.Writers == nil {
 		return true, false
 	}
 
 	for _, writer := range cfg.Writers {
-		if target, ok := writer.Target.(string); ok && target == string(config.WriterTargetBuffered) {
-			buffered = true
-		}
-
-		target, ok := writer.Target.(map[string]any)
-		if !ok {
-			continue
-		}
-
-		_, file := target["file"]
-		_, stdout := target["asyncstdout"]
-
-		_, stderr := target["asyncstderr"]
-		if file || stdout || stderr {
-			async = true
+		switch target := writer.Target.(type) {
+		case string:
+			buffered = buffered || WriterTarget(target) == WriterTargetBuffered
+		case map[string]any:
+			_, bufferedVariant := target["buffered"]
+			_, file := target["file"]
+			_, stdout := target["asyncstdout"]
+			_, stderr := target["asyncstderr"]
+			buffered = buffered || bufferedVariant
+			async = async || file || stdout || stderr
 		}
 	}
 
 	return buffered, async
 }
 
-func (l *Logger) drainLocked() error {
+func (l *Logger) drain() error {
 	var (
 		written uintptr
 		dropped uint64
 	)
 
-	err := callNative(l.api, "drain", func() int32 {
-		return l.api.Drain(l.handle, unsafe.Pointer(unsafe.SliceData(l.buffer)), uintptr(len(l.buffer)), unsafe.Pointer(&written), unsafe.Pointer(&dropped))
-	})
-	runtime.KeepAlive(l.buffer)
-	runtime.KeepAlive(&written)
-	runtime.KeepAlive(&dropped)
-
-	if err != nil {
+	if err := callNative(l.api, "drain", func() int32 {
+		return l.api.Drain(l.handle, l.buffer, uintptr(len(l.buffer)), &written, &dropped)
+	}); err != nil {
 		return err
 	}
 
@@ -116,14 +89,12 @@ func (l *Logger) drainLocked() error {
 		return fmt.Errorf("caelum: drain returned invalid byte count %d", written)
 	}
 
-	if written != 0 {
-		l.pending = l.buffer[:int(written)]
-	}
+	l.pending = l.buffer[:written]
 
 	return nil
 }
 
-func (l *Logger) pump(flushWriter bool) (bool, error) {
+func (l *Logger) pump(flush bool) (bool, error) {
 	l.mu.Lock()
 	if l.closed {
 		l.mu.Unlock()
@@ -138,62 +109,48 @@ func (l *Logger) pump(flushWriter bool) (bool, error) {
 	}
 
 	l.pumping = true
-	locked := true
 
 	defer func() {
-		if !locked {
-			l.mu.Lock()
-		}
-
 		l.pumping = false
 		l.mu.Unlock()
 	}()
 
 	for {
 		if len(l.pending) == 0 {
-			if err := l.drainLocked(); err != nil {
+			if err := l.drain(); err != nil || len(l.pending) == 0 && !flush {
 				return true, err
 			}
 
 			if len(l.pending) == 0 {
-				if !flushWriter {
-					return true, nil
-				}
-
-				locked = false
 				l.mu.Unlock()
 
-				var err error
-				if writer, ok := l.writer.(interface{ Flush() error }); ok {
-					err = writer.Flush()
-				}
+				err := func() error {
+					defer l.mu.Lock()
 
-				l.mu.Lock()
-				locked = true
+					if flusher, ok := l.writer.(interface{ Flush() error }); ok {
+						return flusher.Flush()
+					}
 
+					return nil
+				}()
 				if err != nil {
 					return true, err
 				}
 
-				if err := l.drainLocked(); err != nil {
+				if err := l.drain(); err != nil || len(l.pending) == 0 {
 					return true, err
-				}
-
-				if len(l.pending) == 0 {
-					return true, nil
 				}
 			}
 		}
 
 		chunk := l.pending
-		locked = false
 		l.mu.Unlock()
 
-		written, err := l.writer.Write(chunk)
+		written, err := func() (int, error) {
+			defer l.mu.Lock()
 
-		l.mu.Lock()
-		locked = true
-
+			return l.writer.Write(chunk)
+		}()
 		if written < 0 || written > len(chunk) {
 			err = fmt.Errorf("caelum: invalid write count %d", written)
 			written = 0
@@ -202,9 +159,6 @@ func (l *Logger) pump(flushWriter bool) (bool, error) {
 		}
 
 		l.pending = l.pending[written:]
-		if len(l.pending) == 0 {
-			l.pending = nil
-		}
 
 		if err != nil {
 			return true, err

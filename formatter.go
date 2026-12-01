@@ -1,4 +1,4 @@
-package config
+package caelum
 
 import (
 	"bytes"
@@ -253,46 +253,27 @@ func encodeFormat(writer Writer) (json.RawMessage, error) {
 }
 
 func decodeFormat(data []byte, writer *Writer) error {
-	variants, err := decodeObject(data, "format")
-	if err != nil {
-		return err
-	}
-
-	if len(variants) != 1 {
-		return errors.New("format must have exactly one variant")
-	}
-
-	for name, raw := range variants {
-		if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
-			return fmt.Errorf("format variant %q cannot be null", name)
-		}
-
+	return decodeVariant(data, "format", func(name string, raw []byte) error {
 		switch name {
 		case "compact":
-			var formatter Formatter
-			if err := json.Unmarshal(raw, &formatter); err != nil {
+			writer.Format, writer.Compact = FormatCompact, new(Formatter)
+			if err := json.Unmarshal(raw, writer.Compact); err != nil {
 				return fmt.Errorf("compact format: %w", err)
 			}
-
-			writer.Format, writer.Compact = FormatCompact, &formatter
 		case "pretty":
-			var options PrettyOptions
-			if err := json.Unmarshal(raw, &options); err != nil {
+			writer.Format, writer.Pretty = FormatPretty, new(PrettyOptions)
+			if err := json.Unmarshal(raw, writer.Pretty); err != nil {
 				return fmt.Errorf("pretty format: %w", err)
 			}
-
-			writer.Format, writer.Pretty = FormatPretty, &options
 		case "json":
-			var options JSONOptions
-			if err := json.Unmarshal(raw, &options); err != nil {
+			writer.Format, writer.JSON = FormatJSON, new(JSONOptions)
+			if err := json.Unmarshal(raw, writer.JSON); err != nil {
 				return fmt.Errorf("JSON format: %w", err)
 			}
-
-			writer.Format, writer.JSON = FormatJSON, &options
 		default:
 			return fmt.Errorf("unknown format variant %q", name)
 		}
-	}
 
-	return nil
+		return nil
+	})
 }

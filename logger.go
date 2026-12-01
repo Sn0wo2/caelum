@@ -1,16 +1,14 @@
-package logger
+package caelum
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os"
-	"runtime"
 	"slices"
 	"sync"
-	"unsafe"
 
-	"github.com/Sn0wo2/caelum/internal/config"
 	"github.com/Sn0wo2/caelum/internal/native"
 )
 
@@ -27,12 +25,11 @@ type Logger struct {
 
 	disableCaller bool
 	callerSkip    int
-	stacktrace    []config.Level
-	embedded      bool
+	stacktrace    []Level
 	asyncOutput   bool
 }
 
-func New(cfg config.Config) (*Logger, error) {
+func New(cfg Config) (*Logger, error) {
 	if cfg.CallerSkip < 0 {
 		return nil, fmt.Errorf("%w: caller skip cannot be negative", ErrInvalidArgument)
 	}
@@ -47,51 +44,30 @@ func New(cfg config.Config) (*Logger, error) {
 		}
 	}
 
-	capacity := cfg.Capacity
-	if capacity == 0 {
-		capacity = 4 << 20
-	}
-
-	var nativeConfig []byte
-
-	if cfg.NativeConfig != nil {
-		if !json.Valid(cfg.NativeConfig) {
-			return nil, fmt.Errorf("%w: native config is not valid JSON", ErrInvalidArgument)
-		}
-
-		nativeConfig = slices.Clone(cfg.NativeConfig)
-	} else {
+	nativeConfig := cfg.NativeConfig
+	if nativeConfig == nil {
+		cfg.Writers = slices.Clone(cfg.Writers)
 		if cfg.Writers == nil {
-			cfg.Writers = []config.Writer{config.DefaultWriter()}
-		} else {
-			cfg.Writers = slices.Clone(cfg.Writers)
+			cfg.Writers = []Writer{DefaultWriter()}
 		}
 
 		for i := range cfg.Writers {
-			if cfg.Writers[i].Target == "" {
-				cfg.Writers[i].Target = config.WriterTargetBuffered
-			}
-
 			if cfg.Writers[i].Stacktrace == nil {
-				cfg.Writers[i].Stacktrace = []config.Level{}
+				cfg.Writers[i].Stacktrace = []Level{}
 			}
 		}
 
 		var err error
-
-		nativeConfig, err = json.Marshal(cfg)
-		if err != nil {
+		if nativeConfig, err = json.Marshal(cfg); err != nil {
 			return nil, fmt.Errorf("%w: encode native config: %w", ErrInvalidArgument, err)
 		}
+	} else if !json.Valid(nativeConfig) {
+		return nil, fmt.Errorf("%w: native config is not valid JSON", ErrInvalidArgument)
 	}
 
 	buffered, asyncOutput := inspectOutputs(nativeConfig)
 	if cfg.Writer != nil && !buffered {
 		return nil, fmt.Errorf("%w: Go writer requires a buffered writer target", ErrInvalidArgument)
-	}
-
-	if cfg.Writer == nil {
-		cfg.Writer = os.Stdout
 	}
 
 	api, err := native.Load(cfg.Loader)
@@ -101,31 +77,20 @@ func New(cfg config.Config) (*Logger, error) {
 
 	var handle uint64
 
-	err = callNative(api, "create", func() int32 {
-		return api.Create(
-			unsafe.Pointer(unsafe.SliceData(nativeConfig)),
-			uintptr(len(nativeConfig)),
-			uintptr(capacity),
-			unsafe.Pointer(&handle),
-		)
-	})
-
-	runtime.KeepAlive(nativeConfig)
-	runtime.KeepAlive(&handle)
-
-	if err != nil {
+	if err := callNative(api, "create", func() int32 {
+		return api.Create(nativeConfig, uintptr(len(nativeConfig)), uintptr(cmp.Or(cfg.Capacity, 4<<20)), &handle)
+	}); err != nil {
 		return nil, err
 	}
 
 	return &Logger{
 		api:           api,
 		handle:        handle,
-		writer:        cfg.Writer,
+		writer:        cmp.Or(cfg.Writer, io.Writer(os.Stdout)),
 		buffer:        make([]byte, 32*1024),
 		disableCaller: cfg.DisableCaller,
 		callerSkip:    cfg.CallerSkip,
 		stacktrace:    slices.Clone(cfg.Stacktrace),
-		embedded:      cfg.Loader == nil,
 		asyncOutput:   asyncOutput,
 	}, nil
 }
@@ -169,8 +134,7 @@ func (l *Logger) Close() error {
 		return ErrBusy
 	}
 
-	err = callNative(l.api, "destroy", func() int32 { return l.api.Destroy(l.handle) })
-	if err != nil {
+	if err := callNative(l.api, "destroy", func() int32 { return l.api.Destroy(l.handle) }); err != nil {
 		return err
 	}
 
@@ -196,4 +160,28 @@ func (l *Logger) begin() error {
 	}
 
 	return nil
+}
+
+func (l *Logger) call(span *Span, operation string, invoke func() int32) error {
+	if err := span.lock(l); err != nil {
+		return err
+	}
+	defer span.unlock()
+
+	if err := l.begin(); err != nil {
+		return err
+	}
+	defer l.mu.Unlock()
+
+	return callNative(l.api, operation, invoke)
+}
+
+func (l *Logger) emit(span *Span, operation string, invoke func() int32) (bool, error) {
+	if err := l.call(span, operation, invoke); err != nil {
+		return false, err
+	}
+
+	_, err := l.pump(false)
+
+	return true, err
 }

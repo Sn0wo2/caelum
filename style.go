@@ -1,4 +1,4 @@
-package config
+package caelum
 
 import (
 	"bytes"
@@ -331,17 +331,12 @@ func (style *Style) UnmarshalJSON(data []byte) error {
 		return err
 	}
 
-	if raw, ok := fields["labels"]; ok {
-		if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
-			return errors.New(`field "labels" cannot be null`)
-		}
+	if err := decodeFieldFunc(fields, "labels", func(raw []byte) (err error) {
+		value.Labels, err = decodeLevelLabels(raw, LevelLabelsLong())
 
-		labels, err := decodeLevelLabels(raw, LevelLabelsLong())
-		if err != nil {
-			return fmt.Errorf("field %q: %w", "labels", err)
-		}
-
-		value.Labels = labels
+		return err
+	}); err != nil {
+		return err
 	}
 
 	*style = value
@@ -370,13 +365,8 @@ func decodeLevelLabels(data []byte, defaults LevelLabels) (LevelLabels, error) {
 		}
 	}
 
-	var alignment *LevelAlignment
-	if err := decodeOptionalField(fields, "alignment", &alignment); err != nil {
+	if err := decodeOptionalField(fields, "alignment", &defaults.Alignment); err != nil {
 		return LevelLabels{}, err
-	}
-
-	if alignment != nil {
-		defaults.Alignment = *alignment
 	}
 
 	return defaults, nil

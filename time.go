@@ -1,4 +1,4 @@
-package config
+package caelum
 
 import (
 	"errors"
@@ -17,7 +17,7 @@ func encodeTimeLayout(layout string) (string, error) {
 	literalStart := 0
 
 	for i := 0; i < len(layout); {
-		n, replacement, err := goTimeLayoutToken(layout, i)
+		n, replacement, err := goTimeLayoutToken(layout[i:])
 		if err != nil {
 			return "", err
 		}
@@ -40,9 +40,8 @@ func encodeTimeLayout(layout string) (string, error) {
 	return result.String(), nil
 }
 
-func goTimeLayoutToken(layout string, i int) (int, string, error) {
-	rest := layout[i:]
-	switch layout[i] {
+func goTimeLayoutToken(rest string) (int, string, error) {
+	switch rest[0] {
 	case 'J':
 		if strings.HasPrefix(rest, "January") {
 			return len("January"), "%B", nil
@@ -142,14 +141,11 @@ func goTimeLayoutToken(layout string, i int) (int, string, error) {
 					return 0, "", fmt.Errorf("unsupported fractional-second token %q in Go time layout; fixed-width fractions must use 3, 6, or 9 zeros", token)
 				}
 
-				precision := end - 1
-
-				separator := string(layout[i])
-				if separator == "." {
-					return end, fmt.Sprintf("%%.%df", precision), nil
+				if rest[0] == '.' {
+					return end, fmt.Sprintf("%%.%df", end-1), nil
 				}
 
-				return end, fmt.Sprintf(",%%%df", precision), nil
+				return end, fmt.Sprintf(",%%%df", end-1), nil
 			}
 		}
 	}
@@ -207,32 +203,24 @@ var chronoTimeLayouts = [...]struct {
 func decodeTimeLayout(format string) (string, error) {
 	var layout, canonical strings.Builder
 
+next:
 	for i := 0; i < len(format); {
-		matched := false
-
-		if format[i] == '%' || format[i] == '.' || format[i] == ',' {
-			for _, token := range chronoTimeLayouts {
-				if !strings.HasPrefix(format[i:], token.format) {
-					continue
-				}
-
-				encoded, err := encodeTimeLayout(token.layout)
-				if err != nil {
-					return "", err
-				}
-
-				layout.WriteString(token.layout)
-				canonical.WriteString(encoded)
-
-				i += len(token.format)
-				matched = true
-
-				break
+		for _, token := range chronoTimeLayouts {
+			if !strings.HasPrefix(format[i:], token.format) {
+				continue
 			}
-		}
 
-		if matched {
-			continue
+			encoded, err := encodeTimeLayout(token.layout)
+			if err != nil {
+				return "", err
+			}
+
+			layout.WriteString(token.layout)
+			canonical.WriteString(encoded)
+
+			i += len(token.format)
+
+			continue next
 		}
 
 		if format[i] == '%' {

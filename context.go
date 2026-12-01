@@ -1,29 +1,25 @@
-package logger
+package caelum
 
-import (
-	"context"
-
-	"github.com/Sn0wo2/caelum/internal/config"
-)
+import "context"
 
 func (l *Logger) ErrorContext(ctx context.Context, message string, fields ...Field) error {
-	return l.LogContext(ctx, config.LevelError, message, fields...)
+	return l.LogContext(ctx, LevelError, message, fields...)
 }
 
 func (l *Logger) WarnContext(ctx context.Context, message string, fields ...Field) error {
-	return l.LogContext(ctx, config.LevelWarn, message, fields...)
+	return l.LogContext(ctx, LevelWarn, message, fields...)
 }
 
 func (l *Logger) InfoContext(ctx context.Context, message string, fields ...Field) error {
-	return l.LogContext(ctx, config.LevelInfo, message, fields...)
+	return l.LogContext(ctx, LevelInfo, message, fields...)
 }
 
 func (l *Logger) DebugContext(ctx context.Context, message string, fields ...Field) error {
-	return l.LogContext(ctx, config.LevelDebug, message, fields...)
+	return l.LogContext(ctx, LevelDebug, message, fields...)
 }
 
 func (l *Logger) TraceContext(ctx context.Context, message string, fields ...Field) error {
-	return l.LogContext(ctx, config.LevelTrace, message, fields...)
+	return l.LogContext(ctx, LevelTrace, message, fields...)
 }
 
 func (l *Logger) EventContext(ctx context.Context, value Event) error {

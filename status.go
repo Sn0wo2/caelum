@@ -1,4 +1,4 @@
-package logger
+package caelum
 
 import (
 	"errors"
@@ -50,11 +50,12 @@ type StatusError struct {
 }
 
 func (e *StatusError) Error() string {
-	if e.Detail == "" {
-		return fmt.Sprintf("caelum: %s failed with status %d (%s)", e.Operation, e.Status, e.Status.String())
+	message := fmt.Sprintf("caelum: %s failed with status %d (%s)", e.Operation, e.Status, e.Status)
+	if e.Detail != "" {
+		message += ": " + e.Detail
 	}
 
-	return fmt.Sprintf("caelum: %s failed with status %d (%s): %s", e.Operation, e.Status, e.Status.String(), e.Detail)
+	return message
 }
 
 func (e *StatusError) Unwrap() error {

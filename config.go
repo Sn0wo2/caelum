@@ -1,17 +1,16 @@
-package config
+package caelum
 
 import (
-	"bytes"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"io"
-
-	"github.com/Sn0wo2/caelum/internal/loader"
 )
 
+type Loader interface {
+	Lookup(name string) (uintptr, error)
+}
+
 type Config struct {
-	Loader         loader.Loader
+	Loader         Loader
 	Writer         io.Writer
 	Capacity       int
 	NativeConfig   json.RawMessage
@@ -51,26 +50,14 @@ func (config *Config) UnmarshalJSON(data []byte) error {
 	}
 
 	value := DefaultConfig()
-	if _, ok := fields["filter"]; ok {
-		if err := decodeField(fields, "filter", &value.Filter); err != nil {
-			return err
-		}
-
-		value.filterExplicit = true
+	if err := decodeField(fields, "filter", &value.Filter); err != nil {
+		return err
 	}
 
-	if raw, ok := fields["writers"]; ok {
-		if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
-			return errors.New(`field "writers" cannot be null`)
-		}
+	_, value.filterExplicit = fields["filter"]
 
-		if err := json.Unmarshal(raw, &value.Writers); err != nil {
-			return fmt.Errorf("field %q: %w", "writers", err)
-		}
-
-		if value.Writers == nil {
-			value.Writers = []Writer{}
-		}
+	if err := decodeField(fields, "writers", &value.Writers); err != nil {
+		return err
 	}
 
 	*config = value

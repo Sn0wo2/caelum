@@ -1,4 +1,4 @@
-package config
+package caelum
 
 import (
 	"bytes"
@@ -164,23 +164,12 @@ func (writer *Writer) UnmarshalJSON(data []byte) error {
 	value := DefaultWriter()
 	value.Stacktrace = []Level{LevelError}
 
-	if raw, ok := fields["format"]; ok {
-		if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
-			return errors.New(`field "format" cannot be null`)
-		}
-
-		if err := decodeFormat(raw, &value); err != nil {
-			return fmt.Errorf("field %q: %w", "format", err)
-		}
-	}
-
-	var colorDepth *ColorDepth
-	if err := decodeOptionalField(fields, "color_depth", &colorDepth); err != nil {
+	if err := decodeFieldFunc(fields, "format", func(raw []byte) error { return decodeFormat(raw, &value) }); err != nil {
 		return err
 	}
 
-	if colorDepth != nil {
-		value.ColorDepth = *colorDepth
+	if err := decodeOptionalField(fields, "color_depth", &value.ColorDepth); err != nil {
+		return err
 	}
 
 	if raw, ok := fields["stacktrace"]; ok {
@@ -197,14 +186,8 @@ func (writer *Writer) UnmarshalJSON(data []byte) error {
 		}
 	}
 
-	if raw, ok := fields["target"]; ok {
-		if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
-			return errors.New(`field "target" cannot be null`)
-		}
-
-		if err := decodeTarget(raw, &value); err != nil {
-			return fmt.Errorf("field %q: %w", "target", err)
-		}
+	if err := decodeFieldFunc(fields, "target", func(raw []byte) error { return decodeTarget(raw, &value) }); err != nil {
+		return err
 	}
 
 	*writer = value
@@ -257,12 +240,8 @@ func decodeTarget(data []byte, writer *Writer) error {
 		}
 
 		switch name {
-		case "stdout":
-			writer.Target = WriterTargetStdout
-		case "stderr":
-			writer.Target = WriterTargetStderr
-		case "buffered":
-			writer.Target = WriterTargetBuffered
+		case "stdout", "stderr", "buffered":
+			writer.Target = WriterTarget(name)
 		default:
 			return fmt.Errorf("invalid writer target %q", name)
 		}
@@ -270,45 +249,22 @@ func decodeTarget(data []byte, writer *Writer) error {
 		return nil
 	}
 
-	variants, err := decodeObject(data, "writer target")
-	if err != nil {
-		return err
-	}
-
-	if len(variants) != 1 {
-		return errors.New("writer target must have exactly one variant")
-	}
-
-	for name, raw := range variants {
-		if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
-			return fmt.Errorf("writer target variant %q cannot be null", name)
-		}
-
+	return decodeVariant(data, "writer target", func(name string, raw []byte) error {
 		switch name {
 		case "file":
-			var file FileConfig
-			if err := json.Unmarshal(raw, &file); err != nil {
+			writer.Target, writer.File = WriterTargetFile, new(FileConfig)
+			if err := json.Unmarshal(raw, writer.File); err != nil {
 				return fmt.Errorf("file writer target: %w", err)
 			}
-
-			writer.Target, writer.File = WriterTargetFile, &file
 		case "asyncstdout", "asyncstderr":
-			var mode AsyncMode
-			if err := json.Unmarshal(raw, &mode); err != nil {
+			writer.Target = WriterTarget(name)
+			if err := json.Unmarshal(raw, &writer.AsyncMode); err != nil {
 				return fmt.Errorf("%s writer target: %w", name, err)
 			}
-
-			if name == "asyncstdout" {
-				writer.Target = WriterTargetAsyncStdout
-			} else {
-				writer.Target = WriterTargetAsyncStderr
-			}
-
-			writer.AsyncMode = mode
 		default:
 			return fmt.Errorf("unknown writer target variant %q", name)
 		}
-	}
 
-	return nil
+		return nil
+	})
 }

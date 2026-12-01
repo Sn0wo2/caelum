@@ -1,4 +1,4 @@
-package config
+package caelum
 
 import (
 	"bytes"
@@ -76,10 +76,6 @@ func decodeLevelSlice(data []byte, nullable bool) ([]Level, error) {
 	var values []json.RawMessage
 	if err := json.Unmarshal(data, &values); err != nil {
 		return nil, err
-	}
-
-	if values == nil {
-		return nil, errors.New("expected an array of log levels")
 	}
 
 	levels := make([]Level, len(values))
