@@ -129,6 +129,7 @@ func (l *Logger) pump(flush bool) (bool, error) {
 			}
 
 			l.mu.Unlock()
+
 			err := func() error {
 				defer l.mu.Lock()
 

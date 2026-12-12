@@ -46,6 +46,7 @@ func New(cfg Config) (*Logger, error) {
 
 	nativeConfig := cfg.NativeConfig
 	stdout := os.Stdout
+
 	if nativeConfig == nil {
 		cfg.Writers = slices.Clone(cfg.Writers)
 		if cfg.Writers == nil {
@@ -55,7 +56,9 @@ func New(cfg Config) (*Logger, error) {
 		outputFile, _ := cfg.Writer.(*os.File)
 		autoColor := (cfg.Writer == nil || outputFile == stdout) &&
 			os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb"
+
 		var depth ColorDepth
+
 		for i := range cfg.Writers {
 			writer := &cfg.Writers[i]
 			if writer.Stacktrace == nil {
@@ -71,6 +74,7 @@ func New(cfg Config) (*Logger, error) {
 						depth = ColorDepthANSI16
 					}
 				}
+
 				writer.ColorDepth = depth
 			}
 		}
