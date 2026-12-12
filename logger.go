@@ -45,15 +45,33 @@ func New(cfg Config) (*Logger, error) {
 	}
 
 	nativeConfig := cfg.NativeConfig
+	stdout := os.Stdout
 	if nativeConfig == nil {
 		cfg.Writers = slices.Clone(cfg.Writers)
 		if cfg.Writers == nil {
 			cfg.Writers = []Writer{DefaultWriter()}
 		}
 
+		outputFile, _ := cfg.Writer.(*os.File)
+		autoColor := (cfg.Writer == nil || outputFile == stdout) &&
+			os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb"
+		var depth ColorDepth
 		for i := range cfg.Writers {
-			if cfg.Writers[i].Stacktrace == nil {
-				cfg.Writers[i].Stacktrace = []Level{}
+			writer := &cfg.Writers[i]
+			if writer.Stacktrace == nil {
+				writer.Stacktrace = []Level{}
+			}
+
+			if autoColor && (writer.Target == "" || writer.Target == WriterTargetBuffered) &&
+				writer.Format != FormatJSON && writer.ColorDepth == "" &&
+				(writer.Compact == nil || writer.Compact.ColorDepth == "") {
+				if depth == "" {
+					depth = ColorDepthNoColor
+					if stdout != nil && terminalSupportsColor(stdout.Fd()) {
+						depth = ColorDepthANSI16
+					}
+				}
+				writer.ColorDepth = depth
 			}
 		}
 
@@ -86,7 +104,7 @@ func New(cfg Config) (*Logger, error) {
 	return &Logger{
 		api:           api,
 		handle:        handle,
-		writer:        cmp.Or(cfg.Writer, io.Writer(os.Stdout)),
+		writer:        cmp.Or(cfg.Writer, io.Writer(stdout)),
 		buffer:        make([]byte, 32*1024),
 		disableCaller: cfg.DisableCaller,
 		callerSkip:    cfg.CallerSkip,
