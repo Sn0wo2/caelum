@@ -120,7 +120,7 @@ func cacheLibrary() (path string, err error) {
 }
 
 func validateCachePath(directory, cacheBase string, allowMissing bool) error {
-	for current := directory; ; current = filepath.Dir(current) {
+	for current := directory; runtime.GOOS != "windows" || current != cacheBase; current = filepath.Dir(current) {
 		info, err := os.Lstat(current)
 		switch {
 		case allowMissing && errors.Is(err, fs.ErrNotExist):
@@ -145,6 +145,8 @@ func validateCachePath(directory, cacheBase string, allowMissing bool) error {
 			return nil
 		}
 	}
+
+	return nil
 }
 
 func verifyCachedFile(path, cacheBase string, hash [sha256.Size]byte) (bool, error) {
