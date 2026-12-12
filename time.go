@@ -13,6 +13,7 @@ func encodeTimeLayout(layout string) (string, error) {
 	}
 
 	var result strings.Builder
+	result.Grow(len(layout))
 
 	literalStart := 0
 
@@ -110,16 +111,10 @@ func goTimeLayoutToken(rest string) (int, string, error) {
 		if strings.HasPrefix(rest, "pm") {
 			return 2, "%P", nil
 		}
-	case '-':
-		for _, token := range [...]string{"-070000", "-07:00:00", "-0700", "-07:00", "-07"} {
-			if strings.HasPrefix(rest, token) {
-				return 0, "", fmt.Errorf("unsupported timezone token %q in Go time layout; remove it or use a layout without a timezone", token)
-			}
-		}
-	case 'Z':
-		for _, token := range [...]string{"Z070000", "Z07:00:00", "Z0700", "Z07:00", "Z07"} {
-			if strings.HasPrefix(rest, token) {
-				return 0, "", fmt.Errorf("unsupported timezone token %q in Go time layout; remove it or use a layout without a timezone", token)
+	case '-', 'Z':
+		for _, suffix := range [...]string{"070000", "07:00:00", "0700", "07:00", "07"} {
+			if strings.HasPrefix(rest[1:], suffix) {
+				return 0, "", fmt.Errorf("unsupported timezone token %q in Go time layout; remove it or use a layout without a timezone", rest[:1+len(suffix)])
 			}
 		}
 	case '.', ',':
@@ -137,15 +132,22 @@ func goTimeLayoutToken(rest string) (int, string, error) {
 					return 0, "", fmt.Errorf("unsupported variable-width fractional-second token %q in Go time layout; use a fixed-width run of 0s (3, 6, or 9 digits)", token)
 				}
 
-				if end != 4 && end != 7 && end != 10 {
+				switch token {
+				case ".000":
+					return end, "%.3f", nil
+				case ",000":
+					return end, ",%3f", nil
+				case ".000000":
+					return end, "%.6f", nil
+				case ",000000":
+					return end, ",%6f", nil
+				case ".000000000":
+					return end, "%.9f", nil
+				case ",000000000":
+					return end, ",%9f", nil
+				default:
 					return 0, "", fmt.Errorf("unsupported fractional-second token %q in Go time layout; fixed-width fractions must use 3, 6, or 9 zeros", token)
 				}
-
-				if rest[0] == '.' {
-					return end, fmt.Sprintf("%%.%df", end-1), nil
-				}
-
-				return end, fmt.Sprintf(",%%%df", end-1), nil
 			}
 		}
 	}
@@ -202,9 +204,17 @@ var chronoTimeLayouts = [...]struct {
 
 func decodeTimeLayout(format string) (string, error) {
 	var layout, canonical strings.Builder
+	layout.Grow(len(format))
+	canonical.Grow(len(format))
 
 next:
 	for i := 0; i < len(format); {
+		if format[i] != '%' && format[i] != '.' && format[i] != ',' {
+			layout.WriteByte(format[i])
+			canonical.WriteByte(format[i])
+			i++
+			continue
+		}
 		for _, token := range chronoTimeLayouts {
 			if !strings.HasPrefix(format[i:], token.format) {
 				continue
