@@ -117,29 +117,29 @@ func (l *Logger) pump(flush bool) (bool, error) {
 
 	for {
 		if len(l.pending) == 0 {
-			if err := l.drain(); err != nil || len(l.pending) == 0 && !flush {
+			if err := l.drain(); err != nil {
+				return true, err
+			}
+		}
+
+		if len(l.pending) == 0 {
+			flusher, ok := l.writer.(interface{ Flush() error })
+			if !flush || !ok {
+				return true, nil
+			}
+
+			l.mu.Unlock()
+			err := func() error {
+				defer l.mu.Lock()
+
+				return flusher.Flush()
+			}()
+			if err != nil {
 				return true, err
 			}
 
-			if len(l.pending) == 0 {
-				l.mu.Unlock()
-
-				err := func() error {
-					defer l.mu.Lock()
-
-					if flusher, ok := l.writer.(interface{ Flush() error }); ok {
-						return flusher.Flush()
-					}
-
-					return nil
-				}()
-				if err != nil {
-					return true, err
-				}
-
-				if err := l.drain(); err != nil || len(l.pending) == 0 {
-					return true, err
-				}
+			if err := l.drain(); err != nil || len(l.pending) == 0 {
+				return true, err
 			}
 		}
 
