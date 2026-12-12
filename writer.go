@@ -57,15 +57,12 @@ func (file FileConfig) MarshalJSON() ([]byte, error) {
 		return nil, errors.New("file config requires a non-empty path")
 	}
 
-	rotation := file.Rotation
-	if rotation == "" {
-		rotation = RotationNone
+	if file.Rotation == "" {
+		file.Rotation = RotationNone
 	}
 
-	return json.Marshal(struct {
-		Path     string   `json:"path"`
-		Rotation Rotation `json:"rotation"`
-	}{Path: file.Path, Rotation: rotation})
+	type wire FileConfig
+	return json.Marshal(wire(file))
 }
 
 func (file *FileConfig) UnmarshalJSON(data []byte) error {
@@ -117,7 +114,7 @@ func (writer Writer) MarshalJSON() ([]byte, error) {
 		return nil, err
 	}
 
-	var levels any
+	var levels []string
 	if writer.Levels != nil {
 		levels, err = encodeRustLevels(writer.Levels)
 		if err != nil {
@@ -144,7 +141,7 @@ func (writer Writer) MarshalJSON() ([]byte, error) {
 		Format     json.RawMessage `json:"format"`
 		ColorDepth *ColorDepth     `json:"color_depth"`
 		Stacktrace []string        `json:"stacktrace"`
-		Levels     any             `json:"levels"`
+		Levels     []string        `json:"levels"`
 		Target     json.RawMessage `json:"target"`
 	}{
 		Format:     format,
