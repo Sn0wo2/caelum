@@ -62,6 +62,7 @@ func (file FileConfig) MarshalJSON() ([]byte, error) {
 	}
 
 	type wire FileConfig
+
 	return json.Marshal(wire(file))
 }
 

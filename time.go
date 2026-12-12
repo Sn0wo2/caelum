@@ -213,8 +213,10 @@ next:
 			layout.WriteByte(format[i])
 			canonical.WriteByte(format[i])
 			i++
+
 			continue
 		}
+
 		for _, token := range chronoTimeLayouts {
 			if !strings.HasPrefix(format[i:], token.format) {
 				continue
